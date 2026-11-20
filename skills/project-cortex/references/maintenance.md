@@ -1,21 +1,71 @@
-# Planes, recuperación y migración
+# Cortex plans and records
 
-El runtime distribuido y la copia local tienen el mismo CLI. `--root` debe apuntar a la raíz del proyecto. `--consolidate` sin plan es solo lectura: entrega snapshot (hashes SHA-256 de todos los documentos de memoria), pendientes y presupuestos. Lee selectivamente los documentos afectados. El agente hace la revisión semántica en la sesión actual y completa la acción enviando un plan por stdin:
+Run the distributed or installed CLI with `--root` set to the project root. Use `--consolidate` to collect the SHA-256 snapshot of all memory documents. Read the files needed for the change and pass the plan as UTF-8 JSON on stdin with `--consolidate --plan -`.
 
 ```json
 {
-  "base": {".codex/memory/CURRENT.md": "hash del snapshot, incluir TODOS sus archivos"},
-  "writes": {".codex/memory/CURRENT.md": "# Trabajo actual\n\nContenido revisado.\n"},
-  "close": {"session": "id real", "turn": "id real", "outcome": "consolidated"}
+  "base": {".codex/memory/CURRENT.md": "<hash from snapshot; include every snapshot entry>"},
+  "writes": {".codex/memory/CURRENT.md": "# Current\n\nRevised summary.\n"},
+  "close": {"session": "session-id", "turn": "turn-id", "outcome": "consolidated"}
 }
 ```
 
-`close` es opcional en mantenimiento global. Para `no-news`, writes debe estar vacío. El plan solo admite Markdown bajo memory. Se rechazan secretos detectables, rutas peligrosas y snapshots obsoletos. No se admiten borrados: para archivar, copia íntegra a `topics/archive/`, sustituye el original por un enlace breve y conserva las referencias. Verifica información única, motivos, atribución y enlaces antes de aplicar. Las copias recuperables no sustituyen la conservación semántica.
+Omit `close` for standalone maintenance. For a routine turn use `no-news` with `{"session":"session-id","turn":"turn-id"}` on stdin. This checks the turn state under the write lock and skips the Markdown snapshot. The legacy empty plan with `close.outcome: "no-news"` also works. Reuse the same IDs on retry.
 
-Ejecuta `--consolidate --plan - --dry-run` para revisar archivos, hashes y diff textual propuesto; después aplica el mismo plan sin dry-run. En una invocación dry-run del usuario no lo apliques. Ninguno de esos pasos exige guardar el plan en disco. No utilices interpolación shell para JSON o mensajes: stdin desde un proceso con argumentos estructurados, o herramienta equivalente.
+Run `--consolidate --plan - --dry-run` before applying a plan. Both commands reject stale snapshots and startup content that introduces or increases a budget overrun. Existing excess can stay level or shrink as you consolidate. The preview includes before-and-after content for changed files. Send JSON as data using a process pipe. Avoid interpolating session text into a shell command.
 
-La transacción guarda originales en `.codex/cortex/local/backups/`, excluidos de Git. Mantiene las últimas 10 transacciones completas por defecto; nunca elimina una incompleta. Un fallo deja transacción `pending`. `--check` lo detecta; `--repair` revierte únicamente archivos que todavía coincidan con el resultado de esa transacción, o reconoce originales ya restaurados. Si alguien los editó después, se detiene sin sobrescribir. Revisa el backup y resuelve manualmente. Reintenta después. Un lock de otro proceso se rechaza; solo se recupera automáticamente si es local, tiene más de 30 segundos y el PID ya no existe. Un lock ilegible o de otra máquina requiere inspección manual; no borres un lock activo.
+## Startup and evidence
 
-Presupuestos en `.codex/cortex/settings.json`: caracteres de contexto, bytes por documento, número de temas, número de turnos y retención. Son medidas de caracteres/bytes, no tokens. No se elimina historial por alcanzar un umbral. Archivos operativos y journal son privados por defecto; la memoria consolidada puede compartirse tras revisión.
+`context` gives INDEX first use of its independent `indexChars` allowance, capped by `contextChars`. CURRENT gets the rest of the combined allowance. Defaults are 3,000 and 12,000 UTF-16 code units. A large generated index may omit some topics and direct you to `search`. Manual notes remain in the Markdown. `documentBytes`, `topicCount` and `turnCount` provide maintenance warnings.
 
-Migración soportada: fixture 0.9.0 / schema 0 (misma estructura y formatos, sin budgets obligatorios) a 1.0.0 / schema 1. No se aceptan otras versiones. Se conserva settings y memoria. Un upgrade ya actual es no-op; repair es una acción separada. Runtime y bloques gestionados llevan hashes; cambios manuales requieren resolución antes de sustituirlos.
+Use paths relative to the Markdown document for repository evidence, such as `[report](../../docs/test%20report.md#L4-L6)` from CURRENT. The target must resolve to a regular file inside the checkout. Absolute paths, escapes, symlinks, hard links, Git internals and private operational metadata are rejected. Use percent encoding or angle brackets for whitespace. General web targets and Markdown fragments are outside `--check`. `resume` can verify a local line range.
+
+## Decisions and failed attempts
+
+Keep the rationale and evidence in the section body. Fields use the English names below. IDs are stable throughout the public memory and across moves to `topics/archive/`. Legacy Markdown stays readable as plain sections. Search does not assign a status to an unstructured decision.
+
+```markdown
+## D-interval-45: Use a 45-second polling interval
+
+- Origin: Approved by the user in turn t12 of session s4.
+- Status: active
+- Effective from: 2026-11-20
+- Supersedes: D-interval-60
+
+The shorter interval reduces response latency.
+
+## A-concurrent-poll: Overlapping poll retries
+
+- Origin: Local scheduler test.
+- Status: open
+- Conditions: Two workers start a retry while the timer is active.
+- Outcome: The same request was sent twice.
+- Retry when: A single worker owns the scheduler.
+```
+
+Decision fields `Origin` and `Status` are required. Status accepts `active`, `superseded` and `withdrawn`. Supply the prior ID or comma-separated IDs on the replacement's `Supersedes` field. Dates are optional in `YYYY-MM-DD`. `Effective from` starts at UTC midnight and `Valid until` includes the indicated UTC day. A scheduled replacement takes effect on its start date. The CLI reports the calculated validity and IDs of replacements. Keep old reasoning when adding replacements. Attempt fields `Origin`, `Status`, `Conditions` and `Outcome` are required. Set the attempt status to `open` or `resolved`. `Retry when` records the condition that justifies retrying.
+
+## Resume
+
+Add a single `## Resume` section in CURRENT. Use the full Git commit and branch as observed. A detached checkout uses `detached`. Give each blocker and test its own row.
+
+```markdown
+## Resume
+
+- Next step: Verify the single-owner scheduler.
+- Blocker: The scheduler change is still pending.
+- Branch: codex/scheduler
+- Commit: 0123456789abcdef0123456789abcdef01234567
+- Test: npm test | passed | [report](../../docs/test-report.md#L2-L4) | <SHA-256 of the report>
+- Test: npm run e2e | not-run
+```
+
+Test outcomes are `passed`, `failed` and `not-run`. An executed test needs a repository-local artifact and its SHA-256 for `evidence-matched`. Use a durable, selective record of the result, without including a full terminal output or transcript in memory. A dirty non-memory tree, changed branch or commit, or changed artifact makes the record stale. A missing artifact, digest or Git state leaves the claim unverified. Cortex checks the recorded checkout and artifact. It never runs a recorded command.
+
+## Recovery and compatibility
+
+The private `.codex/cortex/local/backups/` directory holds transaction originals. `backupCount` retains ten completed or rolled-back content transactions by default. `transactionCount` independently retains ten completed or rolled-back operational transactions. Existing transactions are classified by their recorded paths. A pending transaction stays available until recovery.
+
+Run `--repair --dry-run` to inspect a rollback. `--repair` restores only files that still match their original or the transaction's expected write. Resolve conflicts manually if a later edit is present. Cortex reclaims a lock only after it verifies that its local owner no longer exists and the lock is at least 30 seconds old.
+
+Use the distributed CLI for `--upgrade` from 1.0.0/schema 1 or the 0.9.0/schema 0 development fixture. It preserves memory, local state, custom settings and the four hook definitions. Use the distributed CLI for repair if an installed runtime module is missing. Future versions and unexpected edits to managed files require inspection before any write.

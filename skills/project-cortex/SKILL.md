@@ -15,6 +15,10 @@ Sin argumentos, ejecuta el script sin acción: muestra estado y acciones, sin es
 | `--init` | Inspeccionar y preparar instalación local. Explicar revisión de confianza y reinicio. |
 | `--status` | Estado breve, versión, pendientes y límites de observación. Solo lectura. |
 | `--check` | Diagnóstico separado en errores, avisos y no comprobado. Solo lectura. |
+| `doctor` | Consultar instalación, detección, confianza efectiva y eventos locales. Solo lectura. |
+| `context` | Leer INDEX y CURRENT con un presupuesto compartido y espacio propio para INDEX. |
+| `search`, `show` | Buscar secciones por texto y leerlas por referencia o ID. |
+| `resume` | Recuperar siguiente paso y bloqueos, contrastando rama, commit y pruebas con el checkout. |
 | `--repair` | Reparación mecánica conservadora; detenerse ante conflictos manuales. |
 | `--consolidate` | Leer [mantenimiento](references/maintenance.md), obtener snapshot y elaborar/aplicar plan semántico en esta sesión. No terminar tras mostrar únicamente el snapshot. |
 | `--upgrade` | Migración conocida del esquema local; no descarga ni actualiza la skill. |
@@ -23,6 +27,6 @@ Sin argumentos, ejecuta el script sin acción: muestra estado y acciones, sin es
 
 La interpretación corresponde al agente actual: sin otro modelo, servicios ni transcripción del chat. Lee [el protocolo](assets/protocol.md) al inicializar o consolidar. Conserva decisiones explícitas, motivos, evidencia y continuidad; una pregunta no es una decisión. No inventes conocimientos para completar plantillas. Distingue pruebas ejecutadas de propuestas.
 
-Todas las actualizaciones de memoria, también durante turnos normales, pasan por snapshot y plan con control de concurrencia. No edites directamente los documentos instalados. Si hay conflicto, vuelve a leer y rehacer el plan. No sobrescribas personalizaciones gestionadas.
+Los cambios de contenido pasan por snapshot y plan con control de concurrencia. Si no hay novedades, usa `no-news` con JSON `{session, turn}` por stdin para cerrar el turno. Consulta [mantenimiento](references/maintenance.md) para los formatos de decisiones, intentos y reanudación. Si hay conflicto, vuelve a leer y rehacer el plan.
 
 Informa qué cambió, comprobaciones realizadas y pasos manuales. Los hooks preparados no implican confianza ni activación comprobada. Si el sandbox protege `.codex`, informa el bloqueo de permisos; no cambies permisos ni uses una ruta alternativa para eludirlo.
