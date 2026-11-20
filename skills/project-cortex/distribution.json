@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "version": "1.2.0",
+  "files": [
+    "SKILL.md",
+    "assets/protocol.md",
+    "references/maintenance.md",
+    "scripts/cortex.mjs",
+    "scripts/cortex-mcp.mjs",
+    "scripts/doctor.mjs",
+    "scripts/queries.mjs",
+    "scripts/update.mjs"
+  ]
+}

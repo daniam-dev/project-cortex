@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { codexVersion, diagnose } from './doctor.mjs';
 import { markdownRows, recordIssues, resume, search, show } from './queries.mjs';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 const SCHEMA = 1;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MEM = '.codex/memory/';
@@ -26,7 +26,13 @@ const hash = v => v === null ? null : crypto.createHash('sha256').update(v).dige
 const normalize = s => s.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 const decode = b => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b);
 const fail = s => { throw new Error(s); };
-const known = m => (m.schema === SCHEMA && [VERSION, '1.0.0'].includes(m.version)) || (m.schema === 0 && m.version === '0.9.0');
+function known(m) {
+  if (m.schema === 0) return m.version === '0.9.0';
+  const release = typeof m.version === 'string' && m.version.match(/^1\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/);
+  if (m.schema !== SCHEMA || !release) return false;
+  const [, minor, patch] = VERSION.split('.').map(Number);
+  return Number(release[1]) < minor || (Number(release[1]) === minor && Number(release[2]) <= patch);
+}
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 function excerpt(text, limit, completeLines = false) {
   const prefix = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
@@ -147,19 +153,32 @@ export class Cortex {
       current: { path: CURRENT, text: currentText, truncated: currentText !== current },
       ...(indexText !== index || currentText !== current ? { next: 'Usa search para localizar secciones omitidas' } : {}) };
   }
-  replaceBlock(text, name, content, expected, repair = false) {
+  replaceBlock(text, name, content, expected, repair = false, previous = content) {
     const start = `<!-- cortex:${name}:start -->`, end = `<!-- cortex:${name}:end -->`;
     const a = text.indexOf(start), b = text.indexOf(end);
-    if (a < 0 && b < 0) return text + (text && !text.endsWith('\n') ? '\n' : '') + '\n' + content + '\n';
+    const verifiedPrevious = repair && expected && hash(previous) === expected;
+    if (a < 0 && b < 0) {
+      if (verifiedPrevious) {
+        const body = previous.slice(start.length, -end.length);
+        const offset = text.indexOf(body);
+        if (body.trim() && offset >= 0) {
+          if (text.indexOf(body, offset + body.length) >= 0) fail('Bloque sin marcadores y duplicado: ' + name);
+          return text.slice(0, offset) + '\n' + content + '\n' + text.slice(offset + body.length);
+        }
+      }
+      return text + (text && !text.endsWith('\n') ? '\n' : '') + '\n' + content + '\n';
+    }
     if (a >= 0 && b >= a && text.indexOf(start, a + start.length) < 0 && text.indexOf(end, b + end.length) < 0) {
       const old = text.slice(a, b + end.length);
-      if (expected && hash(old) !== expected && old !== content) fail('Bloque gestionado modificado: ' + name);
+      if (expected && hash(old) !== expected && old !== content && !(repair && hash(normalize(old)) === expected)) {
+        fail('Bloque gestionado modificado: ' + name);
+      }
       return text.slice(0, a) + content + text.slice(b + end.length);
     }
     // Only restore a provably intact body with one missing marker. Never guess its extent.
-    if (repair && expected && hash(content) === expected) {
-      const noEnd = content.slice(0, -end.length);
-      const noStart = content.slice(start.length);
+    if (verifiedPrevious) {
+      const noEnd = previous.slice(0, -end.length);
+      const noStart = previous.slice(start.length);
       if (a >= 0 && b < 0 && text.slice(a, a + noEnd.length) === noEnd) return text.slice(0, a) + content + text.slice(a + noEnd.length);
       if (a < 0 && b >= 0 && text.slice(b + end.length - noStart.length, b + end.length) === noStart) return text.slice(0, b + end.length - noStart.length) + content + text.slice(b + end.length);
     }
@@ -175,7 +194,7 @@ export class Cortex {
     const distributed = path.join(HERE, '..', name === 'protocol.md' ? 'assets' : 'references', name);
     return normalize(decode(fs.readFileSync(fs.existsSync(local) ? local : distributed)));
   }
-  setup(action) {
+  setup(action, repair = action === '--repair') {
     const m = this.manifest(false);
     if (!m && action === '--upgrade') fail('No hay versión de origen');
     if (m && action === '--upgrade' && m.version === VERSION) return { writes: {}, note: 'Ya actualizado; sin cambios' };
@@ -186,7 +205,10 @@ export class Cortex {
     const maintenance = this.source('maintenance.md');
     const block = '<!-- cortex:protocol:start -->\n' + protocol.trimEnd() + '\n<!-- cortex:protocol:end -->';
     const agents = this.read('AGENTS.md') || '';
-    writes['AGENTS.md'] = this.replaceBlock(agents, 'protocol', block, m?.blocks?.protocol, action === '--repair');
+    const oldProtocol = this.read(SYS + 'protocol.md');
+    const previousBlock = oldProtocol === null ? block :
+      '<!-- cortex:protocol:start -->\n' + normalize(oldProtocol).trimEnd() + '\n<!-- cortex:protocol:end -->';
+    writes['AGENTS.md'] = this.replaceBlock(agents, 'protocol', block, m?.blocks?.protocol, repair, previousBlock);
     const ignore = '# Project Cortex private data\n/.codex/memory/journal/\n/.codex/cortex/local/';
     const oldIgnore = this.read('.gitignore') || '';
     const missing = ignore.split('\n').filter(x => !oldIgnore.split(/\r?\n/).includes(x));
@@ -194,13 +216,16 @@ export class Cortex {
     for (const n of CORE) if (this.read(MEM + n + '.md') === null) writes[MEM + n + '.md'] = `# ${n}\n`;
     let idx = writes[MEM + 'INDEX.md'] ?? this.read(MEM + 'INDEX.md');
     const indexBlock = this.index(writes);
-    writes[INDEX] = this.replaceBlock(idx, 'index', indexBlock, m?.blocks?.index, action === '--repair');
+    writes[INDEX] = this.replaceBlock(idx, 'index', indexBlock, m?.blocks?.index, repair);
     const managed = { [SYS + 'doctor.mjs']: this.source('doctor.mjs'), [SYS + 'queries.mjs']: this.source('queries.mjs'),
-      [SYS + 'cortex-mcp.mjs']: this.source('cortex-mcp.mjs'),
+      [SYS + 'cortex-mcp.mjs']: this.source('cortex-mcp.mjs'), [SYS + 'update.mjs']: this.source('update.mjs'),
       [SYS + 'cortex.mjs']: runtime, [SYS + 'protocol.md']: protocol, [SYS + 'maintenance.md']: maintenance };
     for (const [p, content] of Object.entries(managed)) {
       const old = this.read(p);
-      if (old !== null && (m?.managed?.[p] ? hash(old) !== m.managed[p] : old !== content)) fail('Archivo gestionado modificado: ' + p);
+      const expected = m?.managed?.[p];
+      if (old !== null && (expected ? hash(old) !== expected && !(repair && hash(normalize(old)) === expected) : old !== content)) {
+        fail('Archivo gestionado modificado: ' + p);
+      }
       writes[p] = content;
     }
     if (this.read(SYS + 'settings.json') === null) writes[SYS + 'settings.json'] = json(DEFAULTS);
@@ -222,12 +247,28 @@ export class Cortex {
     }
     writes['.codex/hooks.json'] = json(hooks);
     writes[MANIFEST] = json({ version: VERSION, schema: SCHEMA, managed: Object.fromEntries(Object.entries(managed).map(([p, t]) => [p, hash(t)])), blocks: { protocol: hash(block), index: hash(indexBlock) } });
-    if (action === '--repair') {
+    if (repair) {
       for (const p of Object.keys(this.snapshot())) { const t = this.read(p), normalized = normalize(t).replace(/\n?$/, '\n'); if (normalized !== t) writes[p] = normalized; }
       // Recompute index after encoding repair; never discard its original outside text.
       writes[MEM + 'INDEX.md'] = normalize(writes[MEM + 'INDEX.md']);
     }
     return { writes, directories: [MEM + 'journal', MEM + 'topics'], note: 'Hooks preparados; revisar proyecto y /hooks y reiniciar. Confianza no modificada.' };
+  }
+  maintain(dry) {
+    const before = new Cortex(this.root).check();
+    let recovery = [];
+    try {
+      recovery = this.recover(dry);
+      if (dry && recovery.length) return { before, recovery, changes: [], after: null, dryRun: dry };
+      const installed = this.manifest(false);
+      const action = !installed ? '--init' : installed.version === VERSION ? '--repair' : '--upgrade';
+      const plan = this.setup(action, true);
+      const changes = this.commit(plan.writes, dry, null, plan.directories);
+      const after = dry ? null : new Cortex(this.root).check();
+      return { before, recovery, changes, after, version: VERSION, dryRun: dry };
+    } catch (error) {
+      return { before, recovery, changes: [], after: dry ? null : new Cortex(this.root).check(), blockedReason: error.message, dryRun: dry };
+    }
   }
   atomic(rel, data) {
     const dest = this.safe(rel);
@@ -545,7 +586,7 @@ function parse(args) {
     else if (a === '--kind') { if (kind !== undefined) fail('Opción duplicada'); kind = take(a, args[++i]); }
     else if (a === '--dry-run') { if (dry) fail('Opción duplicada'); dry = true; }
     else if (a === '--plan') { if (plan || args[i + 1] !== '-') fail('--plan requiere - (JSON por stdin)'); plan = args[++i]; }
-    else if (['--init', '--status', '--check', '--doctor', 'doctor', '--repair', '--consolidate', '--upgrade', 'hook', 'begin', 'no-news', 'context', 'search', 'show', 'resume'].includes(a)) {
+    else if (['--init', '--status', '--check', '--doctor', 'doctor', '--repair', '--consolidate', '--upgrade', '--maintain', 'hook', 'begin', 'no-news', 'context', 'search', 'show', 'resume'].includes(a)) {
       if (selected) fail('Acciones ambiguas: elige solo una');
       action = a;
       selected = true;
@@ -553,7 +594,7 @@ function parse(args) {
     }
     else fail('Opción desconocida: ' + a);
   }
-  if (dry && !['--init', '--repair', '--consolidate', '--upgrade', 'no-news'].includes(action)) fail('--dry-run no válido para esta acción');
+  if (dry && !['--init', '--repair', '--consolidate', '--upgrade', '--maintain', 'no-news'].includes(action)) fail('--dry-run no válido para esta acción');
   if (plan && action !== '--consolidate') fail('--plan solo acompaña --consolidate');
   if (binary && !['doctor', '--doctor'].includes(action)) fail('--codex-bin solo acompaña doctor');
   if (limit !== undefined && (!['search', 'show'].includes(action) || !Number.isSafeInteger(limit) || limit < (action === 'search' ? 1 : 2) || limit > (action === 'search' ? 20 : 12000))) fail('--limit inválido para esta acción');
@@ -580,6 +621,7 @@ export async function cli(args = process.argv.slice(2)) {
     let result;
     if (action === '--status') result = c.status();
     else if (action === '--check') { result = c.check(); if (result.errors.length) process.exitCode = 1; }
+    else if (action === '--maintain') { result = c.maintain(dry); if (result.blockedReason || result.after?.errors.length) process.exitCode = 1; }
     else if (action === 'doctor' || action === '--doctor') result = await diagnose(c, EVENTS, binary);
     else if (action === 'hook' || action === 'begin') result = c.event(await readInput(process.stdin), action === 'begin');
     else if (action === 'no-news') result = { changes: c.noNews(await readInput(process.stdin), dry), dryRun: dry };

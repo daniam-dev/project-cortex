@@ -68,4 +68,10 @@ The private `.codex/cortex/local/backups/` directory holds transaction originals
 
 Run `--repair --dry-run` to inspect a rollback. `--repair` restores only files that still match their original or the transaction's expected write. Resolve conflicts manually if a later edit is present. Cortex reclaims a lock only after it verifies that its local owner no longer exists and the lock is at least 30 seconds old.
 
-Use the distributed CLI for `--upgrade` from 1.0.0/schema 1 or the 0.9.0/schema 0 development fixture. It preserves memory, local state, custom settings and the four hook definitions. Use the distributed CLI for repair if an installed runtime module is missing. Future versions and unexpected edits to managed files require inspection before any write.
+## Version discovery and self-repair
+
+`node .codex/cortex/update.mjs --root . --check` checks the installed manifest and managed hashes and compares its version with the latest stable GitHub Release. `--source <path>` or `PROJECT_CORTEX_SOURCE` selects a trusted local checkout or skill package instead. Use the distributed `scripts/update.mjs` entry point to bootstrap 1.0 or 1.1, or when the installed entry point is missing. A release tagged `vX.Y.Z` must contain a matching `skills/project-cortex/distribution.json` and the corresponding runtime.
+
+`--apply` authorizes work on that checkout. When the candidate is newer, the updater runs the supported migration. When the version matches, it applies the same mechanical repairs as `--repair`. A newer installed version is kept. Add `--expect X.Y.Z` and, for a published release, `--expect-commit <sha>` to use the candidate seen earlier. The updater verifies the installed files and returns the final `--check` and `doctor` results. It treats hook trust and local delivery as separate evidence.
+
+The 1.2 distribution can migrate 1.0.0 and 1.1.0 (schema 1), and the 0.9.0/schema 0 development fixture. It preserves memory, local state, custom settings and the four hook definitions. An interrupted transaction is recovered only when the original and expected bytes still match. Unexpected edits to managed files and unsupported versions require review. Use a trusted distributed copy when the project's updater itself cannot load.

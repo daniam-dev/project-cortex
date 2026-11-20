@@ -13,7 +13,23 @@ node skills/project-cortex/scripts/cortex.mjs --root '<project>' --init --dry-ru
 node skills/project-cortex/scripts/cortex.mjs --root '<project>' --init
 ```
 
-Use the distributed 1.1 CLI to update a 1.0.0 installation or the 0.9.0 development fixture. Start with `--upgrade --dry-run` and then run `--upgrade`. Cortex keeps existing memory, settings, state, and hook definitions. The repository source is for development and does not need its own memory installation.
+In the target project chat, ask “Is there a new version of Project Cortex? If so, install it.” From 1.2, the installed instructions route this to the updater. The updater checks the current installation and the latest stable GitHub Release. An explicit install request authorizes the update in that project, and “audit and fix Cortex” also applies the safe repairs for the current version.
+
+```powershell
+node .codex/cortex/update.mjs --root . --check
+node .codex/cortex/update.mjs --root . --apply --expect 1.2.0
+```
+
+For a development checkout or a project still on 1.0 or 1.1, use the trusted distributed updater and supply the source explicitly. It also works when the installed runtime is missing or fails to load.
+
+```powershell
+node '<source>/skills/project-cortex/scripts/update.mjs' --root '<project>' --source '<source>' --check
+node '<source>/skills/project-cortex/scripts/update.mjs' --root '<project>' --source '<source>' --apply
+```
+
+The updater pins a published package to the Git commit behind its release tag before downloading files. It checks that the candidate matches its version and runs it from a temporary directory. The project transaction keeps existing memory, settings, turn state and hook definitions, restores safe missing components and reports manual changes that need review. A query reports when a release or network evidence is missing. Use the local source for changes that have yet to be published. A reusable skill shared across projects is managed separately from the target project's installation. [Project Cortex releases](https://github.com/daniam-dev/project-cortex/releases)
+
+For a Codex process that should use a development checkout by default, set `PROJECT_CORTEX_SOURCE` to the trusted local source path in its environment. An explicit `--source` takes precedence.
 
 ## CLI
 
@@ -74,7 +90,7 @@ AGENTS.md                         # managed block alongside project instructions
     journal/                      # private, selective notes
     topics/                       # optional archive/ for historical topics
   cortex/
-    cortex.mjs  doctor.mjs  queries.mjs  cortex-mcp.mjs
+    cortex.mjs  doctor.mjs  queries.mjs  cortex-mcp.mjs  update.mjs
     protocol.md  maintenance.md
     manifest.json  settings.json
     local/                        # private state, locks and transaction backups
