@@ -75,7 +75,7 @@ function listHooks(root, launch) {
         }
       }
     });
-    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'project-cortex-doctor', version: '1.2.0' }, capabilities: { experimentalApi: true } } });
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'project-cortex-doctor', version: '1.2.1' }, capabilities: { experimentalApi: true } } });
   });
 }
 

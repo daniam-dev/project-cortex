@@ -221,6 +221,11 @@ test('all four installed commands run from a nested path with spaces (simulated 
   }
   assert.equal(outputs.SessionStart.hookSpecificOutput.hookEventName, 'SessionStart');
   assert.equal(outputs.UserPromptSubmit.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+  for (const event of ['SessionStart', 'UserPromptSubmit']) {
+    const instructions = outputs[event].hookSpecificOutput.additionalContext;
+    assert.match(instructions, /\.codex\/cortex\/maintenance\.md/);
+    assert.doesNotMatch(instructions, /--[a-z]|\bnode\s/);
+  }
   assert.ok(outputs.Stop.systemMessage);
   const c = new Cortex(root);
   assert.deepEqual(Object.keys(c.state().hookObserved), ['SessionStart', 'UserPromptSubmit', 'Interrupt', 'Stop']);

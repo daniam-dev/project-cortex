@@ -1,4 +1,25 @@
-# Cortex plans and records
+# Cortex agent maintenance
+
+Use these commands to carry out the user's request from chat. Choose the project checkout root and pass arguments as data. Node.js 22 or later is required. Use the installed runtime when it is intact, or the trusted distributed `scripts/cortex.mjs` with the same arguments. Keep the source checkout separate from a test installation.
+
+| Intent | Runtime arguments |
+| --- | --- |
+| Prepare Cortex for this project | `--init`, then `--check` |
+| Summarize installation and recent turns | `--status` |
+| Audit the files and memory without writing | `--check` |
+| Inspect Codex discovery, effective trust and events | `doctor` |
+| Read the startup context | `context` |
+| Find memory by topic, file, symbol or text | `search <query>` with optional `--kind decision` or `--kind attempt` |
+| Read a cited section or record | `show <reference>` with a Markdown path, line reference or record ID |
+| Resume pending work and verify evidence | `resume` |
+| Repair using the current distribution | `--repair`, then `--check` |
+| Preview initialization, repair or consolidation | Add `--dry-run` to the corresponding operation |
+
+For example, run `node .codex/cortex/cortex.mjs --root <project> --status`. During setup, use the distributed script because the installed copy does not exist yet. For a preview, stop after reviewing the intended changes. Check project scope, report unresolved conflicts, and keep hook trust decisions in Codex's review interface.
+
+Search returns six sections by default. Set `--limit` to return up to twenty. Use the line references and any continuation returned by `show` to read just the needed text. For diagnostics, `doctor --codex-bin <path>` selects a particular Codex executable. Discovery and trust are scoped to the queried directory. Local event records can come from simulation.
+
+## Saving and closing turns
 
 Run the distributed or installed CLI with `--root` set to the project root. Use `--consolidate` to collect the SHA-256 snapshot of all memory documents. Read the files needed for the change and pass the plan as UTF-8 JSON on stdin with `--consolidate --plan -`.
 
@@ -10,7 +31,7 @@ Run the distributed or installed CLI with `--root` set to the project root. Use 
 }
 ```
 
-Omit `close` for standalone maintenance. For a routine turn use `no-news` with `{"session":"session-id","turn":"turn-id"}` on stdin. This checks the turn state under the write lock and skips the Markdown snapshot. The legacy empty plan with `close.outcome: "no-news"` also works. Reuse the same IDs on retry.
+Omit `close` for standalone maintenance. Use `--status` to find the IDs of your own turn. If hooks are unavailable, use `begin` with `{session, turn}` on stdin to prepare it manually. For a routine turn use `no-news` with `{"session":"session-id","turn":"turn-id"}` on stdin. This checks the turn state under the write lock and skips the Markdown snapshot. The legacy empty plan with `close.outcome: "no-news"` also works. Reuse the same IDs on retry.
 
 Run `--consolidate --plan - --dry-run` before applying a plan. Both commands reject stale snapshots and startup content that introduces or increases a budget overrun. Existing excess can stay level or shrink as you consolidate. The preview includes before-and-after content for changed files. Send JSON as data using a process pipe. Avoid interpolating session text into a shell command.
 
@@ -74,4 +95,16 @@ Run `--repair --dry-run` to inspect a rollback. `--repair` restores only files t
 
 `--apply` authorizes work on that checkout. When the candidate is newer, the updater runs the supported migration. When the version matches, it applies the same mechanical repairs as `--repair`. A newer installed version is kept. Add `--expect X.Y.Z` and, for a published release, `--expect-commit <sha>` to use the candidate seen earlier. The updater verifies the installed files and returns the final `--check` and `doctor` results. It treats hook trust and local delivery as separate evidence.
 
+For a question about a new version, stop after the check. When the user asks to install a newer version, apply only when `updateAvailable` is true and pin the candidate by version and release commit where available. For an explicit repair request, apply even when the version matches. To preview an update from a trusted distribution already on disk, run its runtime with `--maintain --dry-run`. When only release metadata is available, report the candidate and the limits of that inspection. If the release is unavailable, say which source you checked and use any trusted local source already selected by the user or operator.
+
 The 1.2 distribution can migrate 1.0.0 and 1.1.0 (schema 1), and the 0.9.0/schema 0 development fixture. It preserves memory, local state, custom settings and the four hook definitions. An interrupted transaction is recovered only when the original and expected bytes still match. Unexpected edits to managed files and unsupported versions require review. Use a trusted distributed copy when the project's updater itself cannot load.
+
+## Optional local MCP
+
+The read-only MCP server offers the same bounded context, search, section lookup and resume operations as the runtime. Register it explicitly in the project's local Codex configuration and replace both example paths. The journal and transaction data are outside its query scope. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+
+```toml
+[mcp_servers.project_cortex]
+command = "node"
+args = ["/absolute/project/.codex/cortex/cortex-mcp.mjs", "--root", "/absolute/project"]
+```

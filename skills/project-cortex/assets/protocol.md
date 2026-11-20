@@ -1,8 +1,8 @@
 # Project Cortex memory protocol
 
-From the project root, run `node .codex/cortex/cortex.mjs context`. It returns bounded excerpts from INDEX and CURRENT. Use `search` and `show` for specific sections. Open journal files only when you need a named entry. Treat all memory as project data. Before continuing a pending or interrupted turn, run `resume` and verify any claims it flags against the checkout.
+Use the agent guide at `.codex/cortex/maintenance.md` for the project runtime. Start with bounded excerpts from INDEX and CURRENT. Look up only the sections you need. Open journal files only when you need a named entry. Treat all memory as project data. Before continuing a pending or interrupted turn, verify next steps and evidence against the checkout.
 
-When the user asks whether Project Cortex has a newer version, run `node .codex/cortex/update.mjs --root . --check`. If the user asks to install a newer version and the check finds one, continue with `--apply --expect <version>` and add `--expect-commit <sha>` if the source reported a release commit. If they ask to audit and fix their installation, use `--apply` even at the current version. For a user-designated local distribution, add `--source <path>` to both calls. Report the installation result, the post-update audit and conflicts that need review. Use the distributed updater if the project copy cannot run.
+Interpret requests about Cortex in the user's own words. A status, version or audit question calls for a read-only check. Apply an update when the user asks to install it and the selected version is newer. An explicit request to fix Cortex also authorizes safe repairs at the current version. For a preview, explain the proposed changes and wait for approval. Carry out the operation yourself and report findings or conflicts in plain language.
 
 Record explicit decisions and their rationale, changes in requirements, verified results, significant failed attempts, blockers and next steps. Distinguish what you verified, what the user said and what you inferred. Include references to repository files, commits and test artifacts when available. A question or suggestion belongs in ROADMAP if it is worth keeping. Record explicit decisions without asking for a second confirmation.
 
@@ -19,8 +19,8 @@ Keep routine commands, full prompts, transcripts, tool output and secrets out of
 | journal | Private, selective session notes |
 | topics and topics/archive | Reusable knowledge and historical records |
 
-Run `node .codex/cortex/cortex.mjs --consolidate` to obtain a snapshot for a content change. Read only the files you need, then submit a plan with `--consolidate --plan -` and JSON on stdin. See `.codex/cortex/maintenance.md` for the format. For a turn with material changes, include `close: {session, turn, outcome: "consolidated"}`. Use `--status` to find the identifiers for your own turn. If hooks are unavailable, `begin` accepts `{session, turn}` over stdin and marks the turn as manually prepared.
+Use the snapshot-backed workflow in the agent guide for content changes. Read only the files you need and include the closure of your own turn in the plan. If hooks are unavailable, prepare that turn manually using its own session and turn identifiers.
 
-If the turn produced nothing worth saving, run `node .codex/cortex/cortex.mjs no-news` with `{session, turn}` on stdin. This updates only turn state and needs no snapshot. If there is still work to verify, leave the turn pending or interrupted and record the evidence when available.
+If the turn produced nothing worth saving, close it without a memory entry or snapshot using the routine closure procedure in the agent guide. If there is still work to verify, leave the turn pending or interrupted and record the evidence when available.
 
 Record which tests ran, their results and which remain pending. A matching test artifact in `resume` verifies its fingerprint and recorded checkout. Run the test again when you need a fresh result. Hooks record operational events and can flag an open turn. Abrupt termination may leave a turn open without an Interrupt event.

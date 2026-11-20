@@ -107,7 +107,10 @@ test('check is read-only and apply audits and repairs a legacy project without i
   assert.equal(read(root, '.codex/config.toml'), config);
   assert.deepEqual(saved(root, '.codex/hooks.json').hooks.Stop[0], foreign);
   assert.match(read(root, 'AGENTS.md'), /^# Custom instructions\n/);
-  assert.match(read(root, 'AGENTS.md'), /update\.mjs.*--check/);
+  const instructions = read(root, 'AGENTS.md');
+  assert.match(instructions, /Interpret requests about Cortex in the user's own words/);
+  assert.match(instructions, /\.codex\/cortex\/maintenance\.md/);
+  assert.doesNotMatch(instructions, /--[a-z]/);
 });
 
 test('installed updater repairs at the same version, recovers a pending write and preserves manual conflicts', t => {

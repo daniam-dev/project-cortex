@@ -61,9 +61,9 @@ Run `npm run evaluate:codex` for the CLI on PATH or pass a specific executable w
 
 For a separate interactive test of the Codex UI:
 
-1. Install Cortex in a disposable trusted project only after reviewing its files. Run `doctor` before the hook trust review and record the binary and detection, trust and observation fields.
+1. Ask Cortex to set up a disposable trusted project after reviewing its files. Before reviewing hook trust, ask the agent to check the hooks. Record the binary, detection, trust and observation fields.
 2. Open `/hooks` in Codex and review the four definitions. Use the interactive trust flow, then open a fresh thread in a subdirectory with spaces. Record the state displayed for that thread and the runtime observation after SessionStart.
-3. Submit a prompt and close its turn using `no-news`. Confirm UserPromptSubmit and Stop delivery, no journal entry and no pending advisory. For a separate test, leave the turn open and confirm the advisory.
-4. Interrupt a different active turn with Ctrl+C. Verify the interrupted record and recover in a fresh thread using `resume`. Record what Codex showed and what Cortex observed, then run `--check`.
+3. Submit a routine prompt. Confirm UserPromptSubmit and Stop delivery, no journal entry and no pending advisory. For a separate test, leave the turn open and confirm the advisory.
+4. Interrupt a different active turn with Ctrl+C. Open a fresh thread and ask Cortex where to continue. Verify the interrupted record and what evidence the agent checked. Record what Codex showed and what Cortex observed, then ask it to audit the installation without making changes.
 
 On Windows, Codex CLI 0.171.0 and the desktop executable 0.171.0-alpha.13 delivered all four hooks and called the MCP adapter. Cortex recorded the routine turn as `no-news`, the unclosed turn as `pending` and the interrupted turn as `interrupted`. The test used deterministic model responses. The interactive UI check and independent agent trials remain unmeasured.
