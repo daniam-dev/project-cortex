@@ -196,6 +196,7 @@ export class Cortex {
     const indexBlock = this.index(writes);
     writes[INDEX] = this.replaceBlock(idx, 'index', indexBlock, m?.blocks?.index, action === '--repair');
     const managed = { [SYS + 'doctor.mjs']: this.source('doctor.mjs'), [SYS + 'queries.mjs']: this.source('queries.mjs'),
+      [SYS + 'cortex-mcp.mjs']: this.source('cortex-mcp.mjs'),
       [SYS + 'cortex.mjs']: runtime, [SYS + 'protocol.md']: protocol, [SYS + 'maintenance.md']: maintenance };
     for (const [p, content] of Object.entries(managed)) {
       const old = this.read(p);

@@ -11,6 +11,7 @@ const CHECKSUM = /^[a-f0-9]{64}$/i;
 const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const bounded = (text, limit) => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
 const ref = (file, line) => file + ':L' + line;
+const journalFile = file => file.toLowerCase().startsWith(MEMORY + 'journal/');
 
 export function markdownRows(markdown) {
   const lines = markdown.replace(/^\uFEFF/, '').split(/\r\n?|\n/);
@@ -62,7 +63,7 @@ function fields(section) {
 
 function publicFiles(cortex, writes = {}) {
   return [...new Set([...cortex.walk(MEMORY.slice(0, -1)), ...Object.keys(writes)])]
-    .filter(file => file.startsWith(MEMORY) && file.endsWith('.md') && !file.startsWith(MEMORY + 'journal/')).sort();
+    .filter(file => file.startsWith(MEMORY) && file.endsWith('.md') && !journalFile(file)).sort();
 }
 
 function validDate(value) {
@@ -155,7 +156,7 @@ function catalog(cortex, writes = {}) {
 export function recordIssues(cortex, writes) {
   const { byId, issues } = catalog(cortex, writes);
   if (writes) {
-    for (const file of Object.keys(writes).filter(file => file.startsWith(MEMORY) && file.endsWith('.md') && !file.startsWith(MEMORY + 'journal/'))) {
+    for (const file of Object.keys(writes).filter(file => file.startsWith(MEMORY) && file.endsWith('.md') && !journalFile(file))) {
       for (const section of sections(file, cortex.read(file) ?? '')) {
         const id = section.title.split(':')[0];
         if (section.title.includes(':') && RECORD_ID.test(id) && !byId.has(id.toUpperCase())) issues.push(ref(file, section.line) + ' El plan elimina un ID existente: ' + id);
@@ -223,7 +224,9 @@ export function show(cortex, target, limit = 4000) {
   const match = target.match(/^([^:]+\.md)(?::L([1-9]\d*)(?:\+(\d+))?)?$/);
   if (!match) throw new Error('show requiere un ID o una ruta Markdown con :L opcional');
   const file = match[1].startsWith(MEMORY) ? match[1] : MEMORY + match[1];
-  if (file.toLowerCase().startsWith(MEMORY + 'journal/')) return { found: false, reason: 'El diario privado queda fuera de la consulta' };
+  const safePath = cortex.safe(file);
+  const canonical = fs.existsSync(safePath) ? path.relative(cortex.root, fs.realpathSync(safePath)).split(path.sep).join('/') : file;
+  if (journalFile(file) || journalFile(canonical)) return { found: false, reason: 'El diario privado queda fuera de la consulta' };
   const text = cortex.read(file);
   if (text === null) return { found: false, reason: 'No existe evidencia para esa ruta' };
   const line = Number(match[2] ?? 1), column = Number(match[3] ?? 0);

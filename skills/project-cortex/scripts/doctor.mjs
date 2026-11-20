@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 
-function launcher(override) {
+export function codexLauncher(override) {
   if (override) return [path.resolve(override)];
   if (process.platform !== 'win32') return ['codex'];
   for (const part of (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
@@ -17,14 +17,14 @@ function launcher(override) {
 }
 
 export function codexVersion(override) {
-  const launch = launcher(override);
+  const launch = codexLauncher(override);
   if (!launch) return null;
   const [command, ...args] = launch;
   const result = spawnSync(command, [...args, '--version'], { encoding: 'utf8', timeout: 4000, windowsHide: true });
   return result.status === 0 ? result.stdout.trim() || null : null;
 }
 
-export function listHooks(root, launch) {
+function listHooks(root, launch) {
   if (!launch) return Promise.resolve({ reason: 'Ejecutable de Codex no disponible' });
   const [command, ...args] = launch;
   return new Promise(resolve => {
@@ -85,7 +85,7 @@ function samePath(left, right) {
   return normalize(left) === normalize(right);
 }
 
-export async function diagnose(cortex, events, override, probeHooks = listHooks) {
+export async function diagnose(cortex, events, override) {
   let manifest, installationError, partial;
   try {
     manifest = cortex.manifest(false, true);
@@ -106,7 +106,7 @@ export async function diagnose(cortex, events, override, probeHooks = listHooks)
   } catch (error) { observed = { status: 'unknown', reason: error.message }; }
 
   const version = codexVersion(override);
-  const probe = await probeHooks(cortex.root, launcher(override));
+  const probe = await listHooks(cortex.root, codexLauncher(override));
   const row = Array.isArray(probe.result?.data) && probe.result.data.find(data => samePath(data?.cwd, cortex.root));
   const featureEnabled = probe.featureEnabled ?? null;
   const detection = { source: 'Codex App Server hooks/list', scope: 'cwd', version, featureEnabled };

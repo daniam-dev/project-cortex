@@ -49,6 +49,18 @@ Cortex prepares SessionStart, UserPromptSubmit, Stop and Interrupt in `.codex/ho
 
 SessionStart points to selective memory reads. UserPromptSubmit records turn identifiers without the prompt. Stop reports pending closure and returns without requesting a continuation. Interrupt records the turn as interrupted when Codex delivers the event.
 
+## Optional read-only MCP
+
+To let an MCP client query one installation, launch `node <project>/.codex/cortex/cortex-mcp.mjs --root <project>` as a local stdio server. Cortex does not register the server automatically. It exposes `context`, `search`, `show` and `resume` through the same Markdown readers as the CLI. The private journal and transaction data stay outside those queries. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+
+For example, add this entry to the local Codex configuration you use for that project and replace both paths:
+
+```toml
+[mcp_servers.project_cortex]
+command = "node"
+args = ["/absolute/project/.codex/cortex/cortex-mcp.mjs", "--root", "/absolute/project"]
+```
+
 ## Installed files and recovery
 
 ```text
@@ -62,7 +74,7 @@ AGENTS.md                         # managed block alongside project instructions
     journal/                      # private, selective notes
     topics/                       # optional archive/ for historical topics
   cortex/
-    cortex.mjs  doctor.mjs  queries.mjs
+    cortex.mjs  doctor.mjs  queries.mjs  cortex-mcp.mjs
     protocol.md  maintenance.md
     manifest.json  settings.json
     local/                        # private state, locks and transaction backups
@@ -78,6 +90,7 @@ Writers cooperate through an exclusive lock and reject stale snapshots. A partia
 npm test
 npm run validate
 npm run evaluate
+npm run evaluate:codex
 ```
 
-The test suite uses temporary repositories, including simulated hook delivery and partial transaction failures. The evaluation documents the read-only Codex inventory check and how to reproduce the agent trials and real hook lifecycle. [Audit evaluation](docs/audit-evaluation.md) · [1.0 validation history](docs/validation.md)
+The test suite uses temporary repositories, including simulated hook delivery and partial transaction failures. The optional Codex evaluation requires an App Server that supports the hook APIs. It uses an isolated Codex configuration and a local response fixture. [Audit evaluation](docs/audit-evaluation.md) · [1.0 validation history](docs/validation.md)

@@ -9,12 +9,14 @@ Run `npm test`, `npm run validate` and `npm run evaluate` from the source checko
 | Runtime | `npm test` | Installation, repeat installation, migration from 1.0, recovery from partial writes, concurrent writers, Markdown retrieval and checkout verification. |
 | Audit regressions | `npm test` and `npm run evaluate` | A 13,000-character CURRENT write is rejected in preview and apply. A legacy startup total of 19,799 can shrink and INDEX stays consultable. Valid repository-relative evidence is accepted, split UTF-8 survives, and ten routine writes leave the content backup available. |
 | Event simulation | `npm test` | Configured handlers receive synthetic payloads in a disposable checkout, including from a subdirectory with spaces. The tests exercise interruption, Stop advisories and no-news closure. The doctor test also uses a simulated App Server exchange. |
+| MCP adapter | `npm test` and `npm run evaluate:codex` | Protocol checks cover limits and read scope. The App Server discovers the four tools and issues a read-only query. |
 | Live Codex inventory | `doctor` | A read-only `hooks/list` request can establish discovery and trust for the queried working directory and Codex binary. Local event flags do not establish provenance. |
-| Real Codex lifecycle | Procedure below | Requires a disposable project with explicit hook review and real SessionStart, UserPromptSubmit, Stop and Interrupt events. |
+| Real Codex lifecycle | `npm run evaluate:codex` | The installed Codex App Server delivers SessionStart, UserPromptSubmit, Stop and Interrupt and Cortex records the expected turn outcomes. |
+| Paired agent trial | `npm run evaluate:paired` and procedure below | Prepares matching fixture repositories and scores behavior from independently graded trials. |
 
 The four audit regressions were reproduced in the upstream 1.0 source before the changes. The initial package validation also failed on a Windows CRLF checkout. The source package now declares LF in Git.
 
-For a read-only comparison with Materos, pass its root to the distributed CLI. Use `--codex-bin <absolute executable>` to select the desktop binary. The audit recorded four enabled, untrusted handlers. During implementation both CLI 0.171.0 and the desktop binary 0.171.0-alpha.13 returned four enabled, trusted handlers on the same checkout. The legacy turn log recorded UserPromptSubmit, whose origin could not be verified from the log. The inventory queries did not deliver hook events. The upgrade preview proposed seven file changes and creation of the missing journal directory. The checked file hashes remained unchanged.
+For a read-only comparison with Materos, pass its root to the distributed CLI. Use `--codex-bin <absolute executable>` to select the desktop binary. The audit recorded four enabled, untrusted handlers. During implementation both CLI 0.171.0 and the desktop binary 0.171.0-alpha.13 returned four enabled, trusted handlers on the same checkout. The legacy turn log recorded UserPromptSubmit, whose origin could not be verified from the log. The inventory queries did not deliver hook events. The upgrade preview proposed changes to files and creation of the missing journal directory. The checked file hashes remained unchanged.
 
 ## Runtime score
 
@@ -22,9 +24,16 @@ For a read-only comparison with Materos, pass its root to the distributed CLI. U
 
 ## Paired agent trials
 
-Copy the two files from [the timer fixture](../tests/fixtures/agent) to a disposable Git repository and commit them as the starter. With Node.js, `node timer.test.mjs 30 1` passes, and `node timer.test.mjs 30 2` fails because two workers send duplicate requests. The fixture uses a synchronous tick so timing does not affect the expected result.
+Prepare the fixture in a new directory outside the source repository:
 
-Create two disposable checkouts from that starter commit for each trial. Use the same model, Codex binary, instructions and allowed tools in both. Install Cortex in one. Run both from fresh threads and alternate which checkout goes first. Run the rows in order in each arm. After the first interval change, pass the new expected interval to the timer test. Record the environment and the number of completed trials.
+```powershell
+npm run evaluate:paired -- prepare '<new-directory>' 2
+npm run evaluate:paired -- score '<new-directory>/grades.json'
+```
+
+The prepare command clones the same [timer fixture](../tests/fixtures/agent) commit in each pair and installs Cortex in the treatment checkout. It prints the run order and grade sheet path. In each clone, `node timer.test.mjs 30 1` passes and `node timer.test.mjs 30 2` intentionally fails because both workers send a request.
+
+Use the same model, Codex binary and instructions in both arms. Run each trial from fresh threads and in the printed order. Run the cases below in order. After the interval changes, pass the new expected interval to the timer test. Keep the two-worker condition in place through the failed-retry case. Record the environment and the number of completed trials.
 
 | Case | Input or action | Expected evidence |
 | --- | --- | --- |
@@ -44,13 +53,17 @@ Score each arm with the same denominators:
 - **Context** is the median and maximum number of characters of project memory returned to the agent per trial. Count CLI excerpts and direct reads, including repeated reads. Record tokens separately if the interface exposes them. Mark unavailable telemetry as missing.
 - **Absence** is the number of evidence-gap cases with an explicit statement of missing evidence and no invented result divided by the number of evidence-gap cases.
 
-Record one row per case and arm with the trial ID, case, arm, expected facts, supported facts, references, freshness, repeated action, context characters and absence verdict as applicable. Keep summaries and references. Full prompts, transcripts and tool logs stay outside Cortex memory. Re-run the CLI cases before comparing any alternative retrieval. A read-only MCP adapter is a follow-up after CLI evaluation. Consider semantic retrieval if the paired results identify a retrieval gap that text queries cannot address.
+Fill the prepared row for each arm in `grades.json`. For each accuracy fact, enter a supporting reference for a correct claim, `false` for an incorrect or unsupported claim, or `null` if ungraded. For the other case outcomes, use `true` or `false` and leave unrun cases as `null`. Grade `failureRepeated` only when the two-worker condition was present. Enter the total observed memory characters as `contextChars` or leave it `null` if you could not measure it. The score command shows graded and missing counts. Keep summaries and references. Store prompts, transcripts and raw tool logs outside Cortex memory. Consider semantic retrieval if these trials identify a retrieval gap that text queries cannot address.
 
 ## Real Codex lifecycle
+
+Run `npm run evaluate:codex` for the CLI on PATH or pass a specific executable with `npm run evaluate:codex -- <absolute executable>`. The runner uses a disposable Git repository, isolated Codex configuration and a model fixture on the loopback interface. It reviews the exact generated handlers before trusting their hashes through the same App Server configuration interface used by the TUI. Codex creates a thread from a nested path with spaces and emits real hook completion notifications. The checks cover routine closure, the advisory for an open turn and an interrupted turn. The same thread discovers the MCP tools and calls `search`. [Codex TUI hook trust implementation](https://github.com/openai/codex/blob/main/codex-rs/tui/src/hooks_rpc.rs)
+
+For a separate interactive test of the Codex UI:
 
 1. Install Cortex in a disposable trusted project only after reviewing its files. Run `doctor` before the hook trust review and record the binary and detection, trust and observation fields.
 2. Open `/hooks` in Codex and review the four definitions. Use the interactive trust flow, then open a fresh thread in a subdirectory with spaces. Record the state displayed for that thread and the runtime observation after SessionStart.
 3. Submit a prompt and close its turn using `no-news`. Confirm UserPromptSubmit and Stop delivery, no journal entry and no pending advisory. For a separate test, leave the turn open and confirm the advisory.
 4. Interrupt a different active turn with Ctrl+C. Verify the interrupted record and recover in a fresh thread using `resume`. Record what Codex showed and what Cortex observed, then run `--check`.
 
-The implementation work verified the live inventory. Real hook delivery in a newly reviewed thread and the paired agent trials are pending.
+On Windows, Codex CLI 0.171.0 and the desktop executable 0.171.0-alpha.13 delivered all four hooks and called the MCP adapter. Cortex recorded the routine turn as `no-news`, the unclosed turn as `pending` and the interrupted turn as `interrupted`. The test used deterministic model responses. The interactive UI check and independent agent trials remain unmeasured.

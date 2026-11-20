@@ -416,7 +416,7 @@ test('upgrade from the 1.0 layout preserves hooks, legacy context and transactio
   const manifestPath = '.codex/cortex/manifest.json', hooksPath = '.codex/hooks.json';
   const m = JSON.parse(read(root, manifestPath));
   m.version = '1.0.0';
-  for (const module of ['doctor.mjs', 'queries.mjs']) {
+  for (const module of ['doctor.mjs', 'queries.mjs', 'cortex-mcp.mjs']) {
     const file = '.codex/cortex/' + module;
     fs.unlinkSync(path.join(root, file));
     delete m.managed[file];
