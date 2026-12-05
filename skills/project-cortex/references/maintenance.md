@@ -1,6 +1,6 @@
 # Cortex agent maintenance
 
-Use these commands to carry out the user's request from chat. Choose the project checkout root and pass arguments as data. Node.js 22 or later is required. Use the installed runtime when it is intact, or the trusted distributed `scripts/cortex.mjs` with the same arguments. Keep the source checkout separate from a test installation.
+Use these commands to carry out the user's request from chat. Target the repository that owns the files you are working on. A shared skill can maintain many repositories, each with its own `.codex/memory/` and local runtime state. Resolve the owning root separately when touching more than one repository. Node.js 22 or later is required for the runtime. Use the installed runtime when it is intact, or the trusted distributed `scripts/cortex.mjs` with the same arguments. Keep the source checkout separate from a test installation.
 
 | Intent | Runtime arguments |
 | --- | --- |
@@ -17,7 +17,17 @@ Use these commands to carry out the user's request from chat. Choose the project
 
 For example, run `node .codex/cortex/cortex.mjs --root <project> --status`. During setup, use the distributed script because the installed copy does not exist yet. For a preview, stop after reviewing the intended changes. Check project scope, report unresolved conflicts, and keep hook trust decisions in Codex's review interface.
 
-Search returns six sections by default. Set `--limit` to return up to twenty. Use the line references and any continuation returned by `show` to read just the needed text. For diagnostics, `doctor --codex-bin <path>` selects a particular Codex executable. Discovery and trust are scoped to the queried directory. Local event records can come from simulation.
+Search returns six sections by default and puts relevant active notes before historical sections. Use `histórico: <query>` or `history: <query>` to focus on historical matches. Exact record IDs and paths still work. Set `--limit` to return up to twenty. Use the line references and any continuation returned by `show` to read just the needed text. For diagnostics, `doctor --codex-bin <path>` selects a particular Codex executable. Discovery and trust are scoped to the queried directory. Local event records can come from simulation.
+
+## Repository layout
+
+Keep repository-wide instructions and the short Cortex entry in `AGENTS.md`. Keep durable product, architecture and validation guidance where the repository already documents it. Read the relevant code and tests for implementation details.
+
+- `INDEX.md` points to the right source for each recurring task. Inspect the repository's existing guides when setting up Cortex. Write task links under `## Rutas por tarea` outside the generated block, each with a short explanation of when to open it. For example, link to `../../docs/publishing.md` if that file exists and say which publication checks it covers. Apply the index change through consolidation. The generated list tracks memory files as they are created.
+- `CURRENT.md` holds active work, the next concrete step and supporting evidence. Review it when resuming interrupted or unfinished work.
+- Add `DECISIONS.md` for rationale and replacements, `LEARNINGS.md` for lessons and failed attempts, `PREFERENCES.md` for project-specific choices, and `ROADMAP.md` for proposals or commitments when there is content to record. Keep focused notes under `topics/` and consult `topics/archive/` for historical questions.
+
+Keep one source for each fact and link to it from the index. Use repository-relative links within each repository. Keep general work habits in user instructions. Open journal files only for a named entry, and keep prompts, transcripts, raw tool output and secrets out of memory.
 
 ## Saving and closing turns
 
@@ -31,7 +41,7 @@ Run the distributed or installed CLI with `--root` set to the project root. Use 
 }
 ```
 
-Omit `close` for standalone maintenance. Use `--status` to find the IDs of your own turn. If hooks are unavailable, use `begin` with `{session, turn}` on stdin to prepare it manually. For a routine turn use `no-news` with `{"session":"session-id","turn":"turn-id"}` on stdin. This checks the turn state under the write lock and skips the Markdown snapshot. The legacy empty plan with `close.outcome: "no-news"` also works. Reuse the same IDs on retry.
+Omit `close` for standalone maintenance. Record durable decisions, useful failures, blockers and next steps with their origin and supporting files or commits. Keep proposals separate from approved decisions. Use `--status` to find the IDs of your own turn. If hooks are unavailable, use `begin` with `{session, turn}` on stdin to prepare it manually. For a routine turn use `no-news` with `{"session":"session-id","turn":"turn-id"}` on stdin. This checks the turn state under the write lock and skips the Markdown snapshot. The legacy empty plan with `close.outcome: "no-news"` also works. Reuse the same IDs on retry.
 
 Run `--consolidate --plan - --dry-run` before applying a plan. Both commands reject stale snapshots and startup content that introduces or increases a budget overrun. Existing excess can stay level or shrink as you consolidate. The preview includes before-and-after content for changed files. Send JSON as data using a process pipe. Avoid interpolating session text into a shell command.
 
@@ -68,7 +78,9 @@ Decision fields `Origin` and `Status` are required. Status accepts `active`, `su
 
 ## Resume
 
-Add a single `## Resume` section in CURRENT. Use the full Git commit and branch as observed. A detached checkout uses `detached`. Give each blocker and test its own row.
+Run `resume` before recommending a saved next step. Use `matched` to confirm the recorded checkout. Review the cited tests and any external claims separately. If the record or a relevant test is `stale`, `unknown` or `unverified`, describe what the note recorded and check the current files or artifact before presenting it as current. Report any remaining gap.
+
+Add a single `## Resume` section in CURRENT. Use the full Git commit and branch as observed. A detached checkout uses `detached`. Give each blocker and test its own row. Link to evidence for active work and record implementation, publication and live verification separately when they can advance independently.
 
 ```markdown
 ## Resume
@@ -81,7 +93,7 @@ Add a single `## Resume` section in CURRENT. Use the full Git commit and branch 
 - Test: npm run e2e | not-run
 ```
 
-Test outcomes are `passed`, `failed` and `not-run`. An executed test needs a repository-local artifact and its SHA-256 for `evidence-matched`. Use a durable, selective record of the result, without including a full terminal output or transcript in memory. A dirty non-memory tree, changed branch or commit, or changed artifact makes the record stale. A missing artifact, digest or Git state leaves the claim unverified. Cortex checks the recorded checkout and artifact. It never runs a recorded command.
+Test outcomes are `passed`, `failed` and `not-run`. An executed test needs a repository-local artifact and its SHA-256 for `evidence-matched`. Use a durable, selective record of the result, without including a full terminal output or transcript in memory. A dirty non-memory tree, changed branch or commit, or changed artifact makes the record stale. Cortex treats a verified index-only manifest change as part of the memory update. A missing artifact, digest or Git state leaves the claim unverified. Cortex checks the recorded checkout and artifact. It never runs a recorded command.
 
 ## Recovery and compatibility
 
@@ -97,7 +109,7 @@ Run `--repair --dry-run` to inspect a rollback. `--repair` restores only files t
 
 For a question about a new version, stop after the check. When the user asks to install a newer version, apply only when `updateAvailable` is true and pin the candidate by version and release commit where available. For an explicit repair request, apply even when the version matches. To preview an update from a trusted distribution already on disk, run its runtime with `--maintain --dry-run`. When only release metadata is available, report the candidate and the limits of that inspection. If the release is unavailable, say which source you checked and use any trusted local source already selected by the user or operator.
 
-The 1.2 distribution can migrate 1.0.0 and 1.1.0 (schema 1), and the 0.9.0/schema 0 development fixture. It preserves memory, local state, custom settings and the four hook definitions. An interrupted transaction is recovered only when the original and expected bytes still match. Unexpected edits to managed files and unsupported versions require review. Use a trusted distributed copy when the project's updater itself cannot load.
+The 1.3 distribution can migrate earlier schema 1 releases and the 0.9.0/schema 0 development fixture. It preserves existing notes, task links outside the managed INDEX block, repository instructions outside the Cortex block, local state, custom settings and the four hook definitions. An interrupted transaction is recovered only when the original and expected bytes still match. Unexpected edits to managed files and unsupported versions require review. Use a trusted distributed copy when the project's updater itself cannot load.
 
 ## Optional local MCP
 

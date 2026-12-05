@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { codexVersion, diagnose } from './doctor.mjs';
 import { markdownRows, recordIssues, resume, search, show } from './queries.mjs';
 
-export const VERSION = '1.2.1';
+export const VERSION = '1.3.0';
 const SCHEMA = 1;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MEM = '.codex/memory/';
@@ -17,9 +17,16 @@ const LOCAL = SYS + 'local/';
 const MANIFEST = SYS + 'manifest.json';
 const STATE = LOCAL + 'state.json';
 const LOCK = LOCAL + 'write.lock';
-const CORE = ['CURRENT', 'INDEX', 'DECISIONS', 'PREFERENCES', 'LEARNINGS', 'ROADMAP'];
 const DEFAULTS = { contextChars: 12000, indexChars: 3000, documentBytes: 24000, topicCount: 30, turnCount: 200, backupCount: 10, transactionCount: 10 };
 const CURRENT = MEM + 'CURRENT.md', INDEX = MEM + 'INDEX.md';
+const REQUIRED_MEMORY = { [CURRENT]: '# CURRENT\n', [INDEX]: '# INDEX\n\n## Rutas por tarea\n\n<!-- Enlaza la documentación vigente del repo e indica cuándo consultarla. -->\n' };
+const MEMORY_ROUTES = new Map([
+  ['CURRENT.md', 'Trabajo activo, próximo paso y evidencia.'],
+  ['DECISIONS.md', 'Qué se decidió y por qué.'],
+  ['LEARNINGS.md', 'Aprendizajes y cuándo reintentar un fallo.'],
+  ['PREFERENCES.md', 'Preferencias propias del proyecto.'],
+  ['ROADMAP.md', 'Propuestas y trabajo futuro.'],
+]);
 const EVENTS = ['SessionStart', 'UserPromptSubmit', 'Stop', 'Interrupt'];
 const json = v => JSON.stringify(v, null, 2) + '\n';
 const hash = v => v === null ? null : crypto.createHash('sha256').update(v).digest('hex');
@@ -105,11 +112,14 @@ export class Cortex {
   }
   index(writes = {}, boundedRead = false) {
     const files = new Set([...this.walk(MEM.slice(0, -1)), ...Object.keys(writes)].filter(p => p.startsWith(MEM) && p.endsWith('.md')));
-    const links = [...files].filter(p => p !== INDEX && !p.startsWith(MEM + 'journal/') && !p.startsWith(MEM + 'topics/archive/')).sort().map(p => {
+    const active = [...files].filter(p => p !== INDEX && !p.startsWith(MEM + 'journal/') && !p.startsWith(MEM + 'topics/archive/')).sort();
+    const common = [...MEMORY_ROUTES.keys()].map(name => MEM + name).filter(p => files.has(p));
+    const links = [...new Set([...common, ...active])].map(p => {
       const rel = p.slice(MEM.length);
       const label = rel.replace(/[\[\]]/g, character => character === '[' ? '&#91;' : '&#93;');
       const destination = rel.split('/').map(component => encodeURIComponent(component).replace(/[()]/g, character => character === '(' ? '%28' : '%29')).join('/');
-      return `- [${label}](${destination})`;
+      const description = MEMORY_ROUTES.get(rel);
+      return `- [${label}](${destination})${description ? ' · ' + description : ''}`;
     });
     if ([...files].some(p => p.startsWith(MEM + 'topics/archive/'))) links.push('- Histórico inactivo: `topics/archive/` (consulta selectiva).');
     const block = rows => '<!-- cortex:index:start -->\n' + rows.join('\n') + '\n<!-- cortex:index:end -->';
@@ -119,9 +129,7 @@ export class Cortex {
     if (block(links).length <= limit) return block(links);
     const more = '- Consulta las demás rutas con `search`.';
     const visible = [];
-    const prioritized = [...links.filter(line => CORE.some(name => line.startsWith(`- [${name}.md]`))),
-      ...links.filter(line => !CORE.some(name => line.startsWith(`- [${name}.md]`)))];
-    for (const link of prioritized) {
+    for (const link of links) {
       if (block([...visible, link, more]).length > limit) break;
       visible.push(link);
     }
@@ -213,8 +221,8 @@ export class Cortex {
     const oldIgnore = this.read('.gitignore') || '';
     const missing = ignore.split('\n').filter(x => !oldIgnore.split(/\r?\n/).includes(x));
     writes['.gitignore'] = oldIgnore + (oldIgnore && !oldIgnore.endsWith('\n') ? '\n' : '') + (missing.length ? missing.join('\n') + '\n' : '');
-    for (const n of CORE) if (this.read(MEM + n + '.md') === null) writes[MEM + n + '.md'] = `# ${n}\n`;
-    let idx = writes[MEM + 'INDEX.md'] ?? this.read(MEM + 'INDEX.md');
+    for (const [file, initial] of Object.entries(REQUIRED_MEMORY)) if (this.read(file) === null) writes[file] = initial;
+    const idx = writes[INDEX] ?? this.read(INDEX);
     const indexBlock = this.index(writes);
     writes[INDEX] = this.replaceBlock(idx, 'index', indexBlock, m?.blocks?.index, repair);
     const managed = { [SYS + 'doctor.mjs']: this.source('doctor.mjs'), [SYS + 'queries.mjs']: this.source('queries.mjs'),
@@ -475,7 +483,7 @@ export class Cortex {
     let m;
     try { m = this.manifest(); } catch (e) { errors.push(e.message); return { errors, warnings, unchecked }; }
     if (m.version !== VERSION) warnings.push('Migración pendiente');
-    for (const n of CORE) if (this.read(MEM + n + '.md') === null) errors.push('Falta ' + n + '.md');
+    for (const file of Object.keys(REQUIRED_MEMORY)) if (this.read(file) === null) errors.push('Falta ' + file.slice(MEM.length));
     for (const p of [SYS + 'settings.json', '.codex/hooks.json', '.codex/config.toml']) if (this.read(p) === null) errors.push('Falta ' + p);
     for (const [p, h] of Object.entries(m.managed || {})) if (hash(this.raw(p)) !== h) errors.push('Archivo gestionado ausente o modificado: ' + p);
     const settings = this.settings();

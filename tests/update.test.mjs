@@ -78,6 +78,11 @@ test('check is read-only and apply audits and repairs a legacy project without i
   put(root, 'AGENTS.md', '# Custom instructions\n\n' + oldBlock.replace('<!-- cortex:protocol:end -->', ''));
   fs.unlinkSync(path.join(root, sys + 'cortex.mjs'));
   const current = '# Current\n\nKeep this project memory.\n';
+  const decisions = '# Decisions\n\nKeep the previous decision and its rationale.\n';
+  const routes = '## Rutas por tarea\n\n- [Publish](../../docs/publishing.md) · Release checks.\n\n';
+  put(root, 'docs/publishing.md', '# Publishing\n');
+  put(root, mem + 'DECISIONS.md', decisions);
+  put(root, mem + 'INDEX.md', read(root, mem + 'INDEX.md').replace('<!-- cortex:index:start -->', routes + '<!-- cortex:index:start -->'));
   const settings = '{"contextChars":12000,"backupCount":4}\n';
   const state = '{"turns":{},"observed":{"SessionStart":true}}\n';
   put(root, mem + 'CURRENT.md', current);
@@ -102,6 +107,9 @@ test('check is read-only and apply audits and repairs a legacy project without i
   assert.deepEqual(applied.audit.errors, []);
   assert.ok(applied.maintenance.changes.some(change => change.path === sys + 'update.mjs'));
   assert.equal(read(root, mem + 'CURRENT.md'), current);
+  assert.equal(read(root, mem + 'DECISIONS.md'), decisions);
+  assert.ok(read(root, mem + 'INDEX.md').includes(routes));
+  assert.match(read(root, mem + 'INDEX.md'), /DECISIONS\.md\) · Qué se decidió/);
   assert.equal(read(root, sys + 'settings.json'), settings);
   assert.equal(read(root, sys + 'local/state.json'), state);
   assert.equal(read(root, '.codex/config.toml'), config);

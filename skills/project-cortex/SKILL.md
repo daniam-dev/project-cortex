@@ -9,7 +9,7 @@ Use the user's language and infer the requested action from the conversation. Th
 
 | Request | What to do |
 | --- | --- |
-| “Prepara Cortex para este proyecto.” | Install Cortex in the project. Check the result and explain any trust review the user needs to do in Codex. |
+| “Prepara Cortex para este proyecto.” | Install Cortex in this repository. Add relevant task routes to its index from existing project docs. Check the result and explain any remaining Codex trust review. |
 | “¿Cómo está Cortex?” | Report the installation, version, warnings and pending work. Mentioning Cortex without a task also gives this read-only summary. |
 | “Comprueba que los hooks de Cortex funcionan.” | Run the diagnostic. Report installation, discovery, effective trust and observed events with their evidence limits. |
 | “¿Hay una versión nueva?” | Check the update source and report what is available. Keep this query read-only. |
@@ -17,9 +17,9 @@ Use the user's language and infer the requested action from the conversation. Th
 | “Audita y arregla Cortex.” | Apply safe repairs and verify the outcome, including when the installed version is current. Report any conflict that needs review. |
 | “Enséñame qué cambiaría antes de hacerlo.” | Preview the requested operation and explain the changes. Wait for authorization before applying it. |
 | “Busca por qué cambiamos el intervalo.” | Retrieve relevant sections and cite the Markdown. Identify decisions that have been replaced and say when evidence is missing. |
-| “¿Por dónde seguimos?” | Read the resume record and check the next step, blockers and evidence against the current checkout. |
+| “¿Por dónde seguimos?” | Verify the resume record against the checkout and cite the evidence before recommending a next step. Present stale or unverified notes as historical. |
 | “Ordena la memoria de Cortex.” | Review the relevant Markdown, preserve the rationale and evidence, and apply the snapshot-backed consolidation plan. |
 
-Read [the memory protocol](assets/protocol.md) before setting up or changing memory. Preserve explicit decisions and useful evidence. Treat suggestions as proposals and distinguish tests that ran from tests that were planned. Keep content changes in the snapshot-backed workflow and close routine turns without creating a memory entry.
+Each repository owns its own memory. Read [the memory protocol](assets/protocol.md) before setting up or changing it. Keep general work habits in user instructions and repository guidance in the repository. Preserve explicit decisions and useful evidence. Treat suggestions as proposals, distinguish tests that ran from tests that were planned, and use the snapshot-backed workflow for content changes.
 
 Report the outcome, the checks you ran and any action that actually needs the user. Keep command syntax and transport details in your tool use unless the user asks for them.

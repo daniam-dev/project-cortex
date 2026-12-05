@@ -38,6 +38,9 @@ test('empty repository, integration, idempotency and relocated local runtime', t
   put(root, '.gitignore', 'dist/\n');
   install(root);
   assert.ok(read(root, 'AGENTS.md').startsWith('# Instrucciones ajenas\n\nNo publicar.\n'));
+  assert.ok(read(root, 'AGENTS.md').length < 1300);
+  assert.deepEqual(new Cortex(root).walk(M.slice(0, -1)), [M + 'CURRENT.md', M + 'INDEX.md']);
+  assert.match(read(root, M + 'INDEX.md'), /## Rutas por tarea[\s\S]+CURRENT\.md\) · Trabajo activo/);
   assert.equal(read(root, '.codex/config.toml'), 'model = "existing"\n');
   assert.deepEqual(JSON.parse(read(root, '.codex/hooks.json')).hooks.Stop[0], foreign);
   const before = tree(root);
@@ -65,14 +68,14 @@ test('read-only actions, all dry runs, ambiguous arguments and empty init previe
 
 test('mechanical repair restores missing files and one missing marker without inventing content', t => {
   const root = fixture(t); install(root);
-  fs.unlinkSync(path.join(root, M + 'LEARNINGS.md'));
+  fs.unlinkSync(path.join(root, M + 'INDEX.md'));
   put(root, M + 'CURRENT.md', '\uFEFF# Actual\r\n\r\nEspaña: pendiente de comprobar.\r\n');
   put(root, M + 'topics/timers.md', '# Temporizadores\n');
   put(root, 'AGENTS.md', read(root, 'AGENTS.md').replace('<!-- cortex:protocol:end -->', ''));
   const before = tree(root);
   const dry = run(root, ['--repair', '--dry-run']); assert.equal(dry.status, 0, dry.stderr); assert.deepEqual(tree(root), before);
   const r = run(root, ['--repair']); assert.equal(r.status, 0, r.stderr);
-  assert.equal(read(root, M + 'LEARNINGS.md'), '# LEARNINGS\n');
+  assert.equal(fs.existsSync(path.join(root, M + 'LEARNINGS.md')), false);
   assert.equal(read(root, M + 'CURRENT.md'), '# Actual\n\nEspaña: pendiente de comprobar.\n');
   assert.ok(read(root, M + 'INDEX.md').includes('topics/timers.md'));
   assert.deepEqual(new Cortex(root).check().errors, []);
@@ -92,7 +95,7 @@ test('semantic plan transport preserves unique details, provenance, replacements
   const root = fixture(t); install(root);
   const first = '# Decisiones\n\n## D1\nSe amplió de 30 a 60 segundos para reducir llamadas, aceptando mayor latencia. Usuario: sesión s1, turno t1. Aplicado y verificado con prueba de temporizador.\n';
   event(root, 'UserPromptSubmit', { prompt: '¿Compensa pasar a un minuto?' });
-  assert.equal(read(root, M + 'DECISIONS.md'), '# DECISIONS\n'); // Event transport never interprets prompts.
+  assert.equal(fs.existsSync(path.join(root, M + 'DECISIONS.md')), false); // Event transport never interprets prompts.
   apply(root, { [M + 'DECISIONS.md']: first, [M + 'CURRENT.md']: '# Actual\n\nIntervalo 60 segundos; motivo y validación: [D1](DECISIONS.md#d1).\n' }, { session: 's1', turn: 't1', outcome: 'consolidated' });
   const out = event(root, 'SessionStart'); assert.ok(!JSON.stringify(out).includes('Se amplió'));
   assert.ok(read(root, M + 'CURRENT.md').includes('60 segundos'));
@@ -180,7 +183,8 @@ test('failure after first write is diagnosed and rolled back; later edits block 
   assert.ok(new Cortex(root).check().errors.some(x => x.includes('incompleta')));
   const before = tree(root); new Cortex(root).recover(true); assert.deepEqual(tree(root), before);
   new Cortex(root).recover(false);
-  assert.equal(read(root, a), '# CURRENT\n'); assert.equal(read(root, b), '# LEARNINGS\n');
+  assert.equal(read(root, a), '# CURRENT\n');
+  assert.equal(fs.existsSync(path.join(root, b)), false);
   const c2 = new Cortex(root, { failAfter: 1 }); assert.throws(() => c2.commit({ [a]: '# Partial\n', [b]: '# Partial\n' }));
   put(root, a, '# Human later\n'); const later = tree(root);
   assert.throws(() => new Cortex(root).recover(false), /conflicto/); assert.deepEqual(tree(root), later);
@@ -293,6 +297,7 @@ test('backup retention is bounded, future status remains read-only and repair ne
 test('startup context is bounded on preview and apply, with index space in an oversized 1.0 installation', t => {
   const root = fixture(t);
   install(root);
+  apply(root, { [M + 'DECISIONS.md']: '# Decisions\n\nKeep the existing decision.\n' });
   const current = M + 'CURRENT.md', index = M + 'INDEX.md';
   const command = ['--consolidate', '--plan', '-'];
   const submit = (writes, dry = false) => run(root, [...command, ...(dry ? ['--dry-run'] : [])], { base: new Cortex(root).snapshot(), writes });
@@ -589,6 +594,15 @@ test('resume verifies recorded checkout and evidence bytes and identifies absent
   assert.equal(matched.nextStep, 'compare timer load');
   assert.deepEqual(matched.blockers, ['needs a worker trace']);
   assert.deepEqual(matched.tests.map(test => test.status), ['evidence-matched', 'not-run', 'unverified']);
+  apply(root, { [M + 'PREFERENCES.md']: '# Preferences\n\nUse the existing timer fixture.\n' });
+  assert.equal(readResume().tests[0].status, 'evidence-matched');
+  const manifestPath = '.codex/cortex/manifest.json';
+  const manifest = read(root, manifestPath);
+  const changedManifest = JSON.parse(manifest);
+  changedManifest.blocks.protocol = '0'.repeat(64);
+  put(root, manifestPath, JSON.stringify(changedManifest));
+  assert.equal(readResume().tests[0].status, 'stale');
+  put(root, manifestPath, manifest);
   git('switch', '-c', 'other');
   assert.equal(readResume().tests[0].status, 'stale');
   git('switch', 'review');
@@ -606,4 +620,30 @@ test('resume verifies recorded checkout and evidence bytes and identifies absent
   const before = tree(root);
   assert.equal(readResume().status, 'stale');
   assert.deepEqual(tree(root), before);
+});
+
+test('search prefers live notes and still finds explicit history and archived references', t => {
+  const root = fixture(t);
+  install(root);
+  const live = M + 'topics/provider.md';
+  const archived = M + 'topics/archive/oddspapi previous.md';
+  apply(root, {
+    [live]: '# Integración del proveedor\n\nOddsPapi está pendiente de validación con la cuenta real.\nConsulta [D-prev](<archive/oddspapi previous.md>) para el trabajo anterior.\n',
+    [archived]: '# Plan de OddsPapi\n\n## D-prev: Cobertura de OddsPapi\n- Origin: test fixture\n- Status: withdrawn\n\nEl plan anterior se retiró.\n',
+    [M + 'DECISIONS.md']: '# Decisions\n\n## D-expired: Garantía de OddsPapi\n- Origin: test fixture\n- Status: active\n- Valid until: 2000-01-01\n',
+  });
+  const search = (query, ...args) => {
+    const result = run(root, ['search', query, ...args]);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const ordinary = search('OddsPapi', '--limit', '1');
+  assert.equal(ordinary.results[0].path, live);
+  assert.ok(ordinary.truncated);
+  const history = search('histórico: OddsPapi');
+  assert.equal(history.total, ordinary.total - 1);
+  assert.ok(history.results.some(result => result.archived));
+  assert.ok(history.results.some(result => result.record?.validity === 'expired'));
+  assert.equal(search('D-prev', '--limit', '1').results[0].path, archived);
+  assert.equal(search('topics/archive/oddspapi previous.md', '--limit', '1').results[0].path, archived);
 });

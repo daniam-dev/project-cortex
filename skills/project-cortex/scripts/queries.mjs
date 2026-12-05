@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -8,10 +9,13 @@ const CURRENT = MEMORY + 'CURRENT.md';
 const RECORD_ID = /^[DA]-[a-z0-9][a-z0-9-]{0,63}$/i;
 const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 const CHECKSUM = /^[a-f0-9]{64}$/i;
+const HISTORY_QUERY = /^(?:archive|history|historico|historial):\s*/;
+const HISTORICAL_DECISIONS = new Set(['expired', 'superseded', 'withdrawn']);
 const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const bounded = (text, limit) => text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
 const ref = (file, line) => file + ':L' + line;
 const journalFile = file => file.toLowerCase().startsWith(MEMORY + 'journal/');
+const archiveFile = file => file.toLowerCase().startsWith(MEMORY + 'topics/archive/');
 
 export function markdownRows(markdown) {
   const lines = markdown.replace(/^\uFEFF/, '').split(/\r\n?|\n/);
@@ -169,7 +173,7 @@ export function recordIssues(cortex, writes) {
 function summary(section) {
   const { file, line, title, record } = section;
   const item = { path: file, line, ref: ref(file, line), title: bounded(record?.title ?? title, 240),
-    archived: file.startsWith(MEMORY + 'topics/archive/') };
+    archived: archiveFile(file) };
   if (record) {
     item.record = Object.fromEntries(Object.entries(record).map(([key, value]) => [
       key, typeof value === 'string' ? bounded(value, 240) : Array.isArray(value) ? value.slice(0, 12) : value,
@@ -181,12 +185,17 @@ function summary(section) {
 export function search(cortex, query, { limit = 6, kind } = {}) {
   cortex.manifest();
   if (query.length > 200 || !query.trim()) throw new Error('search requiere una consulta de 1 a 200 caracteres');
-  const terms = [...new Set(fold(query.trim()).split(/\s+/).filter(Boolean))];
+  const folded = fold(query.trim());
+  const historyOnly = HISTORY_QUERY.test(folded);
+  const needle = folded.replace(HISTORY_QUERY, '');
+  const terms = [...new Set(needle.split(/\s+/).filter(Boolean))];
   if (!terms.length) throw new Error('search requiere texto consultable');
   const { docs, issues } = catalog(cortex);
   const candidates = [];
   for (const section of docs) {
     if (kind && section.record?.kind !== kind) continue;
+    const historical = archiveFile(section.file) || HISTORICAL_DECISIONS.has(section.record?.validity);
+    if (historyOnly && !historical) continue;
     const title = fold([...section.parents, section.title].join(' '));
     const file = fold(section.file);
     const body = section.lines.map(row => fold(row.line));
@@ -197,12 +206,13 @@ export function search(cortex, query, { limit = 6, kind } = {}) {
       score += match;
     }
     if (!score) continue;
-    if (terms.length === 1 && section.record?.id.toLowerCase() === terms[0]) score += 100;
+    const exact = [section.record?.id.toLowerCase(), file, file.slice(MEMORY.length)].includes(needle);
     const relevance = line => terms.filter(term => line.includes(term)).length;
     const best = body.reduce((pick, line, i) => relevance(line) > relevance(body[pick] ?? '') ? i : pick, 0);
-    candidates.push({ section, score, best });
+    candidates.push({ section, score, best, exact, historical });
   }
-  candidates.sort((a, b) => b.score - a.score || Number(b.section.record?.validity === 'current') - Number(a.section.record?.validity === 'current') ||
+  candidates.sort((a, b) => Number(b.exact) - Number(a.exact) || Number(a.historical) - Number(b.historical) || b.score - a.score ||
+    Number(b.section.record?.validity === 'current') - Number(a.section.record?.validity === 'current') ||
     a.section.file.localeCompare(b.section.file, 'en') || a.section.line - b.section.line);
   return { query, total: candidates.length, truncated: candidates.length > limit, results: candidates.slice(0, limit).map(({ section, best }) => {
     const text = section.lines[best]?.line.trim() ?? '';
@@ -251,7 +261,21 @@ function render(section, offset, limit, column = 0) {
   return { found: true, ...summary(section), startLine: section.line + offset, text, truncated, ...(truncated ? { next } : {}) };
 }
 
-function checkout(root) {
+function indexOnlyManifestChange(cortex, committed) {
+  try {
+    const previous = JSON.parse(committed), current = cortex.manifest();
+    const index = cortex.read(MEMORY + 'INDEX.md');
+    const blocks = index?.match(/<!-- cortex:index:start -->[\s\S]*?<!-- cortex:index:end -->/g);
+    if (blocks?.length !== 1 || !CHECKSUM.test(previous.blocks?.index)) return false;
+    const digest = crypto.createHash('sha256').update(blocks[0]).digest('hex');
+    const withoutIndex = m => ({ ...m, blocks: { ...m.blocks, index: null } });
+    return digest === current.blocks?.index && digest !== previous.blocks.index &&
+      isDeepStrictEqual(withoutIndex(previous), withoutIndex(current));
+  } catch { return false; }
+}
+
+function checkout(cortex) {
+  const { root } = cortex;
   const git = (...args) => spawnSync('git', ['--no-optional-locks', '-C', root, '-c', 'core.fsmonitor=false', ...args], { encoding: 'utf8', timeout: 5000, windowsHide: true });
   const top = git('rev-parse', '--show-toplevel');
   if (top.status !== 0 || path.relative(root, top.stdout.trim()) !== '') {
@@ -260,8 +284,15 @@ function checkout(root) {
   const commit = git('rev-parse', '--verify', 'HEAD');
   const branch = git('symbolic-ref', '--short', '--quiet', 'HEAD');
   const status = git('status', '--porcelain=v1', '--untracked-files=normal', '--', '.', ':(exclude,top).codex/memory/**');
+  let dirty = status.status === 0 ? Boolean(status.stdout) : null;
+  // Consolidation updates the index hash in a managed file outside the memory directory.
+  const manifest = '.codex/cortex/manifest.json';
+  if (dirty && [' M ' + manifest, 'M  ' + manifest].includes(status.stdout.trimEnd())) {
+    const previous = git('show', 'HEAD:' + manifest);
+    if (previous.status === 0 && indexOnlyManifestChange(cortex, previous.stdout)) dirty = false;
+  }
   return { branch: branch.status === 0 ? branch.stdout.trim() : null, detached: branch.status === 1,
-    commit: commit.status === 0 ? commit.stdout.trim() : null, dirty: status.status === 0 ? Boolean(status.stdout) : null };
+    commit: commit.status === 0 ? commit.stdout.trim() : null, dirty };
 }
 
 function testEvidence(cortex, entry, checkoutStatus) {
@@ -295,7 +326,7 @@ function testEvidence(cortex, entry, checkoutStatus) {
 
 export function resume(cortex) {
   cortex.manifest();
-  const actual = checkout(cortex.root);
+  const actual = checkout(cortex);
   const pending = Object.values(cortex.state().turns).filter(turn => ['pending', 'interrupted'].includes(turn.outcome));
   const current = cortex.read(CURRENT);
   const notes = current ? sections(CURRENT, current).filter(section => fold(section.title) === 'resume') : [];
